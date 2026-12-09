@@ -33,16 +33,23 @@
         if (p > totalPages) { p = totalPages; r = await get(p); }
         return { page: p, totalPages, total: r.total, items: r.items };
       },
-      async createBatch(mode, items) {
+      // 現在要不要收費（賣書需不需要月票驗證碼）；讀不到就當作不收費，不擋使用者
+      async config() {
+        try { const r = await fetch(`${cfg.url}/rest/v1/rpc/public_config`, { method: 'POST', headers: H, body: '{}' }); if (r.ok) return await r.json(); } catch (e) {}
+        return { paywall: false };
+      },
+      async createBatch(mode, items, code) {
         if (!Array.isArray(items) || items.length < 1 || items.length > 5) throw new Error('一次只能送出 1 到 5 本');
+        const body = { p_mode: mode, p_items: items };
+        if (code) body.p_code = code;
         const res = await fetch(`${cfg.url}/rest/v1/rpc/create_listings`, {
-          method: 'POST', headers: H, body: JSON.stringify({ p_mode: mode, p_items: items })
+          method: 'POST', headers: H, body: JSON.stringify(body)
         });
         if (!res.ok) {
           // 資料庫的拒絕原因（太頻繁、含網址連結…）是寫給使用者看的中文，直接顯示
-          let msg = '';
-          try { const j = await res.json(); if (j && (j.code === 'PT429' || j.code === 'PT400') && j.message) msg = j.message; } catch (e) {}
-          const err = new Error(msg || '送出失敗'); err.friendly = !!msg; throw err;
+          let msg = '', code402 = false;
+          try { const j = await res.json(); if (j && (j.code === 'PT429' || j.code === 'PT400' || j.code === 'PT402') && j.message) { msg = j.message; code402 = j.code === 'PT402'; } } catch (e) {}
+          const err = new Error(msg || '送出失敗'); err.friendly = !!msg; err.needPass = code402; throw err;
         }
         return { items: (await res.json()).map(toItem), stored: true };
       }
@@ -63,6 +70,7 @@
     const save = all => { memory = all; try { localStorage.setItem(KEY, JSON.stringify(all)); return true; } catch (e) { return false; } };
     return {
       mode: 'local', PAGE_SIZE,
+      async config() { return { paywall: false }; },
       async list(page) {
         const all = load(), totalPages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
         const p = Math.min(Math.max(1, page), totalPages);

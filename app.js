@@ -12,7 +12,8 @@
     ['note', '備註', 'textarea', '其他說明']
   ];
   const SELL_TEXT_ONLY = ['publisher', 'edition', 'price', 'area', 'note'];
-  let mode = 'sell', page = 1, submitting = false;
+  let mode = 'sell', page = 1, submitting = false, paywall = false;
+  const PASS_KEY = 'mediabook-pass';
   const states = { sell: { books: [blank()], active: 0, mine: [] }, find: { books: [blank()], active: 0, mine: [] } };
   const state = () => states[mode];
 
@@ -127,11 +128,14 @@
     $('page-info').textContent = `第 ${page} / ${r.totalPages} 頁`;
   }
 
+  // 月票驗證碼欄位：只有「收費開關打開」且在「賣書」時才出現；找書永遠不需要
+  function renderPass() { $('pass-field').hidden = !(paywall && mode === 'sell'); }
+
   function renderMode() {
     document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-selected', String(x.dataset.mode === mode)));
     $('mode-panel').setAttribute('aria-labelledby', `mode-${mode}`);
     $('form-title').textContent = mode === 'sell' ? '刊登書籍' : '尋找書籍';
-    feedback(''); renderTabs(); renderFields(); renderMine(); renderPublic();
+    feedback(''); renderPass(); renderTabs(); renderFields(); renderMine(); renderPublic();
   }
 
   document.querySelectorAll('[data-mode]').forEach(t => t.addEventListener('click', () => { if (mode === t.dataset.mode) return; mode = t.dataset.mode; renderMode(); }));
@@ -148,12 +152,15 @@
     const items = filled.map(b => { const o = {}; fieldsFor(mode).forEach(([k]) => o[k] = b[k]); return o; });
     submitting = true; $('submit').disabled = true;
     try {
-      const r = await Store.createBatch(mode, items);
+      const code = paywall && mode === 'sell' ? $('pass-code').value.trim() : '';
+      const r = await Store.createBatch(mode, items, code);
+      if (code) { try { localStorage.setItem(PASS_KEY, code); } catch (e) {} }
       s.mine = r.items; s.books = [blank()]; s.active = 0; page = 1;
       renderTabs(); renderFields(); renderMine(); renderPublic();
       feedback(`送出成功，共 ${r.items.length} 本書。${r.stored ? '' : '（瀏覽器儲存不可用，資料僅留在本次畫面。）'}`);
     } catch (err) {
       feedback(err && err.friendly ? `${err.message}（資料還在，可修改後再送出）` : '送出失敗，資料還在，請再試一次。', true);
+      if (err && err.needPass && !$('pass-field').hidden) $('pass-code').focus();
     } finally { submitting = false; $('submit').disabled = false; }
   });
   $('copy-all').addEventListener('click', () => { const l = state().mine; if (l.length) copy(textAll(l)); });
@@ -166,5 +173,7 @@
     refresh() { renderFields(); }
   };
 
+  try { $('pass-code').value = localStorage.getItem(PASS_KEY) || ''; } catch (e) {}
   renderBanner(); renderMode();
+  Store.config().then(c => { paywall = !!(c && c.paywall); renderPass(); });
 })();
