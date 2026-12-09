@@ -21,7 +21,22 @@
   const hasId = b => Boolean(b.title.trim() || b.isbn.trim());
   const fieldsFor = m => m === 'sell' ? defs : defs.slice(0, 2);
   const fmt = ts => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(ts));
-  const textFor = b => [b.mode === 'sell' ? '【售書】' : '【找書】', ...fieldsFor(b.mode).map(([k, l]) => `${l}：${display(b[k], k)}`), `刊登時間：${fmt(b.time)}`].join('\n');
+  // ---- 複製出去的文字（貼到 Facebook 用）----
+  // 規則：沒填的欄位直接省略（不寫「未填」「無」）；不寫刊登時間（Facebook 貼文自己有發布時間，且複製與貼上的時間可能差很久）。
+  // 網站畫面上的卡片仍照規格顯示「未填」與刊登時間，不受影響。
+  const filled = (b, skip) => fieldsFor(b.mode).filter(([k]) => !(skip || []).includes(k) && String(b[k] ?? '').trim()).map(([k, l]) => `${l}：${b[k]}`);
+  const head = m => m === 'sell' ? '【售書】' : '【找書】';
+  const textFor = b => [head(b.mode), ...filled(b)].join('\n');
+  // 一次送出的多本，合併成一則貼文；同一批若社團都一樣，只在最後寫一次
+  const CIRCLED = ['①', '②', '③', '④', '⑤'];
+  function textAll(list) {
+    const mode = list[0].mode;
+    const sameGroup = mode === 'sell' && list.every(b => b.group === list[0].group);
+    const blocks = list.map((b, i) => { const lines = filled(b, sameGroup ? ['group'] : []); lines[0] = `${CIRCLED[i] || i + 1 + '.'} ${lines[0]}`; return lines.join('\n'); });
+    const out = [`${head(mode)}共 ${list.length} 本`, '', blocks.join('\n\n')];
+    if (sameGroup && String(list[0].group || '').trim()) out.push('', `刊登 FB 社團：${list[0].group}`);
+    return out.join('\n');
+  }
 
   function feedback(text, error) { const x = $('feedback'); x.textContent = text; x.hidden = !text; x.classList.toggle('error', !!error); }
 
@@ -94,6 +109,8 @@
     const s = state();
     $('private-result').hidden = !s.mine.length;
     $('result-count').textContent = `本次共送出 ${s.mine.length} 本。這是自己的送出結果。`;
+    $('copy-all').hidden = s.mine.length < 2;
+    $('copy-all').textContent = `複製全部（${s.mine.length} 本，合併成一則貼文）`;
     $('result-cards').replaceChildren(...s.mine.map(b => card(b, true)));
     $('copy-feedback').hidden = true;
   }
@@ -139,6 +156,7 @@
       feedback(err && err.friendly ? `${err.message}（資料還在，可修改後再送出）` : '送出失敗，資料還在，請再試一次。', true);
     } finally { submitting = false; $('submit').disabled = false; }
   });
+  $('copy-all').addEventListener('click', () => { const l = state().mine; if (l.length) copy(textAll(l)); });
   $('prev').addEventListener('click', () => { page--; renderPublic(); });
   $('next').addEventListener('click', () => { page++; renderPublic(); });
 
