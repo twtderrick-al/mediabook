@@ -136,7 +136,7 @@
       renderTabs(); renderFields(); renderMine(); renderPublic();
       feedback(`送出成功，共 ${r.items.length} 本書。${r.stored ? '' : '（瀏覽器儲存不可用，資料僅留在本次畫面。）'}`);
     } catch (err) {
-      feedback('送出失敗，資料還在，請再試一次。', true);
+      feedback(err && err.friendly ? `${err.message}（資料還在，可修改後再送出）` : '送出失敗，資料還在，請再試一次。', true);
     } finally { submitting = false; $('submit').disabled = false; }
   });
   $('prev').addEventListener('click', () => { page--; renderPublic(); });

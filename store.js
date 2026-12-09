@@ -38,7 +38,12 @@
         const res = await fetch(`${cfg.url}/rest/v1/rpc/create_listings`, {
           method: 'POST', headers: H, body: JSON.stringify({ p_mode: mode, p_items: items })
         });
-        if (!res.ok) throw new Error('送出失敗');
+        if (!res.ok) {
+          // 資料庫的拒絕原因（太頻繁、含網址連結…）是寫給使用者看的中文，直接顯示
+          let msg = '';
+          try { const j = await res.json(); if (j && (j.code === 'PT429' || j.code === 'PT400') && j.message) msg = j.message; } catch (e) {}
+          const err = new Error(msg || '送出失敗'); err.friendly = !!msg; throw err;
+        }
         return { items: (await res.json()).map(toItem), stored: true };
       }
     };
