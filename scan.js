@@ -97,16 +97,16 @@
       say('這個瀏覽器無法使用相機' + (IN_APP ? '（你可能是在 LINE／Facebook 裡開啟的，請改用 Safari 或 Chrome 開啟）' : '') + '。請改按「改用拍照辨識」，或手動輸入 ISBN。', true); return;
     }
     overlay = document.createElement('div'); overlay.className = 'scan-overlay';
-    overlay.innerHTML = '<div class="scan-box"><p class="scan-tip">把書背面「978 開頭」的條碼放進框內，距離約 10–15 公分，光線要足</p><div class="scan-view"><video playsinline muted autoplay></video><div class="scan-line"></div></div><p class="scan-status small">正在開啟相機…</p><button type="button" class="secondary scan-cancel">取消</button></div>';
+    overlay.innerHTML = '<div class="scan-box"><p class="scan-tip">把書背面「978 開頭」的條碼放進框內，距離約 10–15 公分，光線要足</p><div class="scan-view"><video playsinline muted autoplay></video><div class="scan-line"></div></div><p class="scan-status small">正在開啟相機…</p><label class="secondary scan-photo-in" for="scan-photo">🖼 掃不到？改用拍照辨識</label><button type="button" class="secondary scan-cancel">取消</button></div>';
     document.body.append(overlay);
     overlay.querySelector('.scan-cancel').addEventListener('click', stop);
     const video = overlay.querySelector('video'); video.muted = true; video.setAttribute('playsinline', '');
     const status = overlay.querySelector('.scan-status');
-    let done = false, hintTimer = null;
+    let done = false, hintTimer = null, frames = 0, lastErr = '', lastSeen = '';
     const got = raw => {
       if (done) return;
       const code = String(raw || '').replace(/\D/g, '');
-      if (!isIsbn13(code)) { if (status.isConnected) status.textContent = explain(raw); return; }
+      if (!isIsbn13(code)) { lastSeen = explain(raw); if (status.isConnected) status.textContent = lastSeen; return; }
       done = true; clearTimeout(hintTimer); stop(); onCode(code, t);
     };
     // 相機開起來後：顯示實際解析度、嘗試連續對焦；10 秒讀不到就提示改用拍照
@@ -118,6 +118,13 @@
         const st = tr.getSettings ? tr.getSettings() : {};
         status.textContent = '相機已開啟' + (st.width ? `（${st.width}×${st.height}）` : '') + '，掃描中…';
       }, 900);
+      const tick = setInterval(() => {
+        if (!status.isConnected || done) { clearInterval(tick); return; }
+        if (lastSeen) return;
+        const tr = video.srcObject && video.srcObject.getVideoTracks && video.srcObject.getVideoTracks()[0];
+        const st = tr && tr.getSettings ? tr.getSettings() : {};
+        status.textContent = '相機已開啟' + (st.width ? `（${st.width}×${st.height}）` : '') + `，已分析 ${frames} 張畫面，還沒讀到 ISBN` + (lastErr ? `（${lastErr}）` : '') + (frames === 0 ? '。畫面沒有送進來分析，請改用拍照辨識' : '');
+      }, 1000);
       hintTimer = setTimeout(() => { if (status.isConnected) status.textContent = '還是讀不到？請把條碼拉近或調整角度，或按「取消」後改用「改用拍照辨識」。'; }, 10000);
     };
     try {
@@ -129,13 +136,15 @@
         const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'].filter(f => supported.includes(f)) });
         timer = setInterval(async () => {
           if (video.readyState < 2) return;
-          try { const r = await det.detect(video); if (r.length) { const hit = r.find(b => isIsbn13(String(b.rawValue).replace(/\D/g, ''))) || r[0]; got(hit.rawValue); } } catch (e) {}
+          frames++;
+          try { const r = await det.detect(video); if (r.length) { const hit = r.find(b => isIsbn13(String(b.rawValue).replace(/\D/g, ''))) || r[0]; got(hit.rawValue); } } catch (e) { lastErr = (e && (e.name + ': ' + e.message)) || 'error'; }
         }, 250);
       } else {
         await loadZxing();
-        const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39, ZXing.BarcodeFormat.QR_CODE]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+        const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39, ZXing.BarcodeFormat.QR_CODE]);
+        // 注意：即時鏡頭不可加 TRY_HARDER，實測會讓連續畫面全部讀不到（靜態照片則沒問題）
         zxReader = new ZXing.BrowserMultiFormatReader(hints, 250);
-        await zxReader.decodeFromConstraints(VIDEO_CONSTRAINTS, video, (r) => { if (r) got(r.getText()); });
+        await zxReader.decodeFromConstraints(VIDEO_CONSTRAINTS, video, (r, err) => { frames++; if (r) got(r.getText()); else if (err && err.name && !/NotFound|Checksum|Format/.test(err.name)) lastErr = err.name + ': ' + (err.message || ''); });
       }
       afterOpen();
     } catch (e) {
@@ -174,6 +183,7 @@
   }
   async function onPhoto(ev) {
     const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    stop();
     if (!f) return;
     const t = App.target();
     say('正在從照片找條碼…');
