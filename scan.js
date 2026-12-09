@@ -17,6 +17,14 @@
     return (10 - (sum % 10)) % 10 === Number(s[12]);
   }
 
+  // 掃到的不是 ISBN 時，告訴使用者「讀到了什麼、為什麼不行」，而不是默默沒反應
+  function explain(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (/^97[89]\d{10}$/.test(d)) return `讀到 ${d}，但檢查碼不對，可能沒掃清楚，請再掃一次。`;
+    if (d.length === 13) return `讀到條碼 ${d}，但它不是 ISBN（ISBN 是 978 或 979 開頭）。請改掃書背面標示「ISBN」的那一條。`;
+    return `讀到 ${String(raw).slice(0, 30)}，這不是 ISBN 條碼。請改掃書背面 978 開頭、13 位數的那一條。`;
+  }
+
   async function getJson(url) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), LOOKUP_TIMEOUT);
     try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) return null; return await r.json(); }
@@ -96,8 +104,9 @@
     const status = overlay.querySelector('.scan-status');
     let done = false, hintTimer = null;
     const got = raw => {
+      if (done) return;
       const code = String(raw || '').replace(/\D/g, '');
-      if (done || !isIsbn13(code)) return;
+      if (!isIsbn13(code)) { if (status.isConnected) status.textContent = explain(raw); return; }
       done = true; clearTimeout(hintTimer); stop(); onCode(code, t);
     };
     // 相機開起來後：顯示實際解析度、嘗試連續對焦；10 秒讀不到就提示改用拍照
@@ -116,14 +125,15 @@
       if (native) {
         stream = await navigator.mediaDevices.getUserMedia(VIDEO_CONSTRAINTS);
         video.srcObject = stream; await video.play().catch(() => {});
-        const det = new BarcodeDetector({ formats: ['ean_13'] });
+        const supported = await BarcodeDetector.getSupportedFormats().catch(() => ['ean_13']);
+        const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'].filter(f => supported.includes(f)) });
         timer = setInterval(async () => {
           if (video.readyState < 2) return;
-          try { const r = await det.detect(video); if (r[0]) got(r[0].rawValue); } catch (e) {}
+          try { const r = await det.detect(video); if (r.length) { const hit = r.find(b => isIsbn13(String(b.rawValue).replace(/\D/g, ''))) || r[0]; got(hit.rawValue); } } catch (e) {}
         }, 250);
       } else {
         await loadZxing();
-        const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+        const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39, ZXing.BarcodeFormat.QR_CODE]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
         zxReader = new ZXing.BrowserMultiFormatReader(hints, 250);
         await zxReader.decodeFromConstraints(VIDEO_CONSTRAINTS, video, (r) => { if (r) got(r.getText()); });
       }
@@ -141,7 +151,7 @@
     const url = URL.createObjectURL(file);
     try {
       const img = await loadImg(url);
-      const tries = [];
+      const tries = []; window.__scanSeen = null;
       // 原圖與縮小版（照片太大時，縮小反而更容易讀）
       for (const w of [Math.min(img.naturalWidth, 2000), 1400, 900]) {
         const sc = Math.min(1, w / img.naturalWidth), c = document.createElement('canvas');
@@ -149,14 +159,15 @@
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); tries.push(c);
       }
       if ('BarcodeDetector' in window) {
-        const det = new BarcodeDetector({ formats: ['ean_13'] });
-        for (const c of tries) { try { const r = await det.detect(c); const code = r[0] && r[0].rawValue; if (isIsbn13(String(code))) return code; } catch (e) {} }
+        const supported = await BarcodeDetector.getSupportedFormats().catch(() => ['ean_13']);
+        const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'].filter(f => supported.includes(f)) });
+        for (const c of tries) { try { const r = await det.detect(c); const hit = r.find(b => isIsbn13(String(b.rawValue))); if (hit) return hit.rawValue; if (r[0]) window.__scanSeen = r[0].rawValue; } catch (e) {} }
       }
       await loadZxing();
-      const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39, ZXing.BarcodeFormat.QR_CODE]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
       const rd = new ZXing.BrowserMultiFormatReader(hints);
       for (const c of tries) {
-        try { const r = await rd.decodeFromImageElement(await loadImg(c.toDataURL('image/png'))); const code = r.getText(); if (isIsbn13(code)) return code; } catch (e) {}
+        try { const r = await rd.decodeFromImageElement(await loadImg(c.toDataURL('image/png'))); const code = r.getText(); if (isIsbn13(code)) return code; window.__scanSeen = code; } catch (e) {}
       }
       return null;
     } finally { URL.revokeObjectURL(url); }
@@ -168,7 +179,8 @@
     say('正在從照片找條碼…');
     const code = await decodeFile(f).catch(() => null);
     if (code) onCode(code, t);
-    else say('照片裡讀不到書背面的 ISBN 條碼。請拍清楚一點（條碼填滿畫面、不反光、對焦清楚），或手動輸入 ISBN。', true);
+    else if (window.__scanSeen) say(explain(window.__scanSeen), true);
+    else say('照片裡讀不到任何條碼。請拍清楚一點（條碼填滿畫面、不反光、對焦清楚），或手動輸入 ISBN。', true);
   }
 
   window.Scan = { isIsbn13, lookup, onCode, decodeFile };
