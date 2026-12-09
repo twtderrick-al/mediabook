@@ -23,6 +23,8 @@
       <div class="small" id="book-hint"></div>
       <form id="book-form" novalidate>
         <button type="button" class="secondary scan-btn" id="scan-btn">📷 掃描書背面條碼，自動填入</button>
+        <label class="secondary scan-photo-btn" for="scan-photo">🖼 相機掃不到？改用拍照辨識</label>
+        <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden>
         <p class="feedback" id="scan-msg" role="status" aria-live="polite" hidden></p>
         <div class="fields" id="form-fields"></div>
         <button class="primary" type="submit" id="submit">確定送出</button>

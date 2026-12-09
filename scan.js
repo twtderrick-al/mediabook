@@ -79,25 +79,42 @@
     });
   }
 
+  const IN_APP = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|; wv\)/i.test(navigator.userAgent);
+  const VIDEO_CONSTRAINTS = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };
+
   async function start() {
     say('');
     const t = App.target();
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('這個瀏覽器無法使用相機，請手動輸入 ISBN。', true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      say('這個瀏覽器無法使用相機' + (IN_APP ? '（你可能是在 LINE／Facebook 裡開啟的，請改用 Safari 或 Chrome 開啟）' : '') + '。請改按「改用拍照辨識」，或手動輸入 ISBN。', true); return;
+    }
     overlay = document.createElement('div'); overlay.className = 'scan-overlay';
-    overlay.innerHTML = '<div class="scan-box"><p class="scan-tip">把書背面的條碼放進框內（978 開頭的那一條）</p><div class="scan-view"><video playsinline muted autoplay></video><div class="scan-line"></div></div><button type="button" class="secondary scan-cancel">取消</button></div>';
+    overlay.innerHTML = '<div class="scan-box"><p class="scan-tip">把書背面「978 開頭」的條碼放進框內，距離約 10–15 公分，光線要足</p><div class="scan-view"><video playsinline muted autoplay></video><div class="scan-line"></div></div><p class="scan-status small">正在開啟相機…</p><button type="button" class="secondary scan-cancel">取消</button></div>';
     document.body.append(overlay);
     overlay.querySelector('.scan-cancel').addEventListener('click', stop);
-    const video = overlay.querySelector('video');
-    let done = false;
+    const video = overlay.querySelector('video'); video.muted = true; video.setAttribute('playsinline', '');
+    const status = overlay.querySelector('.scan-status');
+    let done = false, hintTimer = null;
     const got = raw => {
       const code = String(raw || '').replace(/\D/g, '');
       if (done || !isIsbn13(code)) return;
-      done = true; stop(); onCode(code, t);
+      done = true; clearTimeout(hintTimer); stop(); onCode(code, t);
+    };
+    // 相機開起來後：顯示實際解析度、嘗試連續對焦；10 秒讀不到就提示改用拍照
+    const afterOpen = () => {
+      setTimeout(() => {
+        const tr = video.srcObject && video.srcObject.getVideoTracks && video.srcObject.getVideoTracks()[0];
+        if (!tr || !status.isConnected) return;
+        try { tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); } catch (e) {}
+        const st = tr.getSettings ? tr.getSettings() : {};
+        status.textContent = '相機已開啟' + (st.width ? `（${st.width}×${st.height}）` : '') + '，掃描中…';
+      }, 900);
+      hintTimer = setTimeout(() => { if (status.isConnected) status.textContent = '還是讀不到？請把條碼拉近或調整角度，或按「取消」後改用「改用拍照辨識」。'; }, 10000);
     };
     try {
       const native = 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats().catch(() => [])).includes('ean_13');
       if (native) {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia(VIDEO_CONSTRAINTS);
         video.srcObject = stream; await video.play().catch(() => {});
         const det = new BarcodeDetector({ formats: ['ean_13'] });
         timer = setInterval(async () => {
@@ -107,15 +124,54 @@
       } else {
         await loadZxing();
         const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-        zxReader = new ZXing.BrowserMultiFormatReader(hints);
-        await zxReader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, video, (r) => { if (r) got(r.getText()); });
+        zxReader = new ZXing.BrowserMultiFormatReader(hints, 250);
+        await zxReader.decodeFromConstraints(VIDEO_CONSTRAINTS, video, (r) => { if (r) got(r.getText()); });
       }
+      afterOpen();
     } catch (e) {
       stop();
-      say(e && e.name === 'NotAllowedError' ? '沒有取得相機權限。請在瀏覽器允許使用相機，或手動輸入 ISBN。' : '無法開啟相機，請手動輸入 ISBN。', true);
+      const inApp = IN_APP ? '（你可能是在 LINE／Facebook 裡開啟的，請改用 Safari 或 Chrome 開啟）' : '';
+      say((e && e.name === 'NotAllowedError' ? '沒有取得相機權限，請在瀏覽器允許使用相機' : '無法開啟相機') + inApp + '。也可以改按「改用拍照辨識」，或手動輸入 ISBN。', true);
     }
   }
 
-  window.Scan = { isIsbn13, lookup, onCode };
+  // ---------- 改用拍照辨識：用手機內建相機拍一張，再從照片裡找條碼 ----------
+  const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('img')); i.src = src; });
+  async function decodeFile(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImg(url);
+      const tries = [];
+      // 原圖與縮小版（照片太大時，縮小反而更容易讀）
+      for (const w of [Math.min(img.naturalWidth, 2000), 1400, 900]) {
+        const sc = Math.min(1, w / img.naturalWidth), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); tries.push(c);
+      }
+      if ('BarcodeDetector' in window) {
+        const det = new BarcodeDetector({ formats: ['ean_13'] });
+        for (const c of tries) { try { const r = await det.detect(c); const code = r[0] && r[0].rawValue; if (isIsbn13(String(code))) return code; } catch (e) {} }
+      }
+      await loadZxing();
+      const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      const rd = new ZXing.BrowserMultiFormatReader(hints);
+      for (const c of tries) {
+        try { const r = await rd.decodeFromImageElement(await loadImg(c.toDataURL('image/png'))); const code = r.getText(); if (isIsbn13(code)) return code; } catch (e) {}
+      }
+      return null;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function onPhoto(ev) {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    const t = App.target();
+    say('正在從照片找條碼…');
+    const code = await decodeFile(f).catch(() => null);
+    if (code) onCode(code, t);
+    else say('照片裡讀不到書背面的 ISBN 條碼。請拍清楚一點（條碼填滿畫面、不反光、對焦清楚），或手動輸入 ISBN。', true);
+  }
+
+  window.Scan = { isIsbn13, lookup, onCode, decodeFile };
   $('scan-btn').addEventListener('click', start);
+  $('scan-photo').addEventListener('change', onPhoto);
 })();

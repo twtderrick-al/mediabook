@@ -11,3 +11,6 @@
 .scan-view video{width:100%;height:100%;object-fit:cover}
 .scan-line{position:absolute;left:10%;right:10%;top:50%;height:2px;background:#ff4d4d;box-shadow:0 0 8px #ff4d4d}
 .scan-cancel{width:100%;margin-top:10px}
+
+.scan-photo-btn{display:block;text-align:center;width:100%;margin-top:8px;cursor:pointer;line-height:1.4}
+.scan-status{margin-top:8px;min-height:20px}
