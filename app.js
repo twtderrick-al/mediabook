@@ -142,5 +142,11 @@
   $('prev').addEventListener('click', () => { page--; renderPublic(); });
   $('next').addEventListener('click', () => { page++; renderPublic(); });
 
+  // 給掃描功能用：拿到「現在這一本」，掃完把資料填回那一本
+  window.App = {
+    target() { const s = state(), d = s.books[s.active], m = mode; return { draft: d, mode: m, isActive: () => mode === m && state().books[state().active] === d }; },
+    refresh() { renderFields(); }
+  };
+
   renderBanner(); renderMode();
 })();

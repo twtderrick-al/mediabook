@@ -22,6 +22,8 @@
       <div id="book-tabs" class="tabs book-tabs" role="tablist" aria-label="書籍書籤"></div>
       <div class="small" id="book-hint"></div>
       <form id="book-form" novalidate>
+        <button type="button" class="secondary scan-btn" id="scan-btn">📷 掃描書背面條碼，自動填入</button>
+        <p class="feedback" id="scan-msg" role="status" aria-live="polite" hidden></p>
         <div class="fields" id="form-fields"></div>
         <button class="primary" type="submit" id="submit">確定送出</button>
         <p class="feedback" id="feedback" role="status" aria-live="polite" hidden></p>
@@ -50,5 +52,6 @@
 <script src="config.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
+<script src="scan.js"></script>
 </body>
 </html>
