@@ -27,7 +27,8 @@
   // 書目查詢：依序試，查到書名就停；全部失敗回傳空物件（只填 ISBN）
   const sources = [
     async isbn => {
-      const d = await getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn);
+      const gk = window.APP_CONFIG && window.APP_CONFIG.googleKey;
+      const d = await getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn + (gk ? '&key=' + encodeURIComponent(gk) : ''));
       const v = d && d.items && d.items[0] && d.items[0].volumeInfo;
       return v && v.title ? { title: v.title, publisher: v.publisher || '', edition: year(v.publishedDate) } : null;
     },
