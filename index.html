@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>媒合書</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="site">
+<div class="panel demo" id="demo">
+  <div class="demoheader"><h2>媒合書</h2><p>書不是賣不掉，是你沒給別人資訊找</p></div>
+  <div id="mode-banner" class="banner" hidden></div>
+  <div class="tabs main-tabs" role="tablist" aria-label="媒合模式">
+    <button type="button" role="tab" id="mode-sell" aria-controls="mode-panel" aria-selected="true" data-mode="sell">賣書</button>
+    <button type="button" role="tab" id="mode-find" aria-controls="mode-panel" aria-selected="false" data-mode="find">找書</button>
+  </div>
+  <div class="notice" id="public-notice">資料會在網站公開展示，其他人也看得到</div>
+  <div id="mode-panel" role="tabpanel" aria-labelledby="mode-sell">
+    <div class="form-shell">
+      <h3 id="form-title">刊登書籍</h3>
+      <div id="book-tabs" class="tabs book-tabs" role="tablist" aria-label="書籍書籤"></div>
+      <div class="small" id="book-hint"></div>
+      <form id="book-form" novalidate>
+        <div class="fields" id="form-fields"></div>
+        <button class="primary" type="submit" id="submit">確定送出</button>
+        <p class="feedback" id="feedback" role="status" aria-live="polite" hidden></p>
+      </form>
+    </div>
+    <section id="private-result" class="result" aria-label="自己的送出結果" hidden>
+      <h3>自己的送出結果</h3>
+      <p id="result-count" class="small"></p>
+      <div id="result-cards"></div>
+      <p id="copy-feedback" class="feedback" aria-live="polite" hidden></p>
+    </section>
+    <section id="public-section" class="public" aria-label="公開媒合書籍" hidden>
+      <h3>公開媒合書籍</h3>
+      <p class="small">每頁 15 本，完整顯示刊登內容及時間。</p>
+      <div id="public-cards"></div>
+      <div id="pagination" class="pagination" hidden>
+        <button type="button" class="secondary" id="prev">上一頁</button>
+        <span class="small" id="page-info"></span>
+        <button type="button" class="secondary" id="next">下一頁</button>
+      </div>
+    </section>
+  </div>
+</div>
+<footer class="foot small">媒合書 V0.1</footer>
+</main>
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
